@@ -1,1 +1,196 @@
-<!-- placeholder -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PDF Editor v2 — Test Build · PDFStow</title>
+<meta name="description" content="Test build of the new PDFStow canvas editor. Not the live PDFStow. Files never leave your device.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231a365d'/%3E%3Cpath d='M7 17V7h4.5a3.5 3.5 0 0 1 0 7H9v3z' fill='%23c5a059'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="editor-v2.css">
+<!-- Pinned libraries — identical URLs and SRI hashes to production (app.js LAZY_LIBS).
+     pdf.js 3.11.174 (cdnjs) · pdf-lib-plus-encrypt 1.1.0 (unpkg) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/pdf-lib-plus-encrypt@1.1.0/dist/pdf-lib-plus-encrypt.min.js" integrity="sha384-3Vtx+d/EbRfd0HOhIWT43lRjbbmpzXlIjVW9jorWQoodg/CiZLtori41Pt0Klz5P" crossorigin="anonymous"></script>
+</head>
+<body>
+
+<div class="testbanner" role="note">Test build — not the live PDFStow. Files never leave your device.</div>
+
+<!-- ══ Top bar ══ -->
+<header class="topbar">
+  <div class="tb-left">
+    <button class="tb-iconbtn" id="backBtn" type="button" aria-label="Back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+    </button>
+    <span class="tb-file" id="fileName">No file open</span>
+    <span class="tb-note">Saved in this tab only</span>
+  </div>
+  <div class="tb-center">
+    <button class="tb-iconbtn" id="undoBtn" type="button" aria-label="Undo" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+    </button>
+    <button class="tb-iconbtn" id="redoBtn" type="button" aria-label="Redo" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+    </button>
+  </div>
+  <div class="tb-right">
+    <div class="zoomctl" role="group" aria-label="Zoom">
+      <button class="tb-iconbtn" id="zoomOut" type="button" aria-label="Zoom out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="zoomval" id="zoomVal" type="button" aria-label="Zoom level — tap for Fit">Fit</button>
+      <button class="tb-iconbtn" id="zoomIn" type="button" aria-label="Zoom in">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+      </button>
+      <button class="zoombtn" id="zoomFit" type="button">Fit</button>
+    </div>
+    <button class="downloadbtn" id="downloadBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+      <span class="dl-label">Download edited PDF</span>
+    </button>
+  </div>
+</header>
+
+<div class="workbench">
+
+  <!-- ══ Left rail (desktop) / bottom tool bar (phone) ══ -->
+  <nav class="rail" id="rail" aria-label="Editor tools">
+    <button class="railbtn active" type="button" data-tool="edit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+      <span>Edit</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="text">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></svg>
+      <span>Text</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="image">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+      <span>Image</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="shapes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="12" height="12" x="3" y="3" rx="1"/><circle cx="16.5" cy="16.5" r="5.5"/></svg>
+      <span>Shapes</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="draw">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+      <span>Draw</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="sign">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>
+      <span>Sign</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="cover">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="12" x="3" y="6" rx="1" fill="currentColor" fill-opacity=".28"/></svg>
+      <span>Cover</span>
+    </button>
+    <button class="railbtn" type="button" data-tool="pages">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+      <span>Pages</span>
+    </button>
+  </nav>
+
+  <!-- ══ Side panel (desktop) / bottom sheet (phone) ══ -->
+  <aside class="panel" id="panel" aria-label="Tool panel">
+    <div class="sheet-handle" id="sheetHandle" aria-hidden="true"><span></span></div>
+
+    <section class="panelpage" data-panel="edit">
+      <h2>Edit</h2>
+      <p class="panelhelp">Tap any text or picture on the page to change it.</p>
+      <p class="panelhelp dim" id="editHint">Open a PDF to see the text lines on this page.</p>
+      <div class="ellist" id="elementList"></div>
+    </section>
+
+    <section class="panelpage hidden" data-panel="text">
+      <h2>Text</h2>
+      <button class="panelbtn" type="button" disabled>Add a text box</button>
+      <p class="panelhelp dim">Text boxes arrive in Phase 2 of this test build. In this shell you can already select and move existing text lines with the Edit tool.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="image">
+      <h2>Image</h2>
+      <button class="panelbtn" type="button" disabled>Choose an image</button>
+      <p class="panelhelp dim">Adding pictures arrives in Phase 2 of this test build. Nothing would be uploaded — pictures are processed in this tab.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="shapes">
+      <h2>Shapes</h2>
+      <div class="shapegrid">
+        <button class="panelbtn" type="button" disabled>Rectangle</button>
+        <button class="panelbtn" type="button" disabled>Circle</button>
+        <button class="panelbtn" type="button" disabled>Line</button>
+        <button class="panelbtn" type="button" disabled>Arrow</button>
+      </div>
+      <p class="panelhelp dim">Shapes arrive in Phase 2 of this test build.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="draw">
+      <h2>Draw</h2>
+      <p class="panelhelp dim">Freehand drawing arrives in Phase 2 of this test build.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="sign">
+      <h2>Sign</h2>
+      <p class="panelhelp dim">Sign places a picture of your signature on the page. It is not a digital certificate. The signature pad arrives in Phase 2 of this test build.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="cover">
+      <h2>Cover</h2>
+      <p class="panelhelp">Cover hides what is under it in the downloaded file. It does not remove it. To truly remove content, use Redact PDF.</p>
+      <p class="panelhelp dim">Cover boxes arrive in Phase 2 of this test build.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="pages">
+      <h2>Pages</h2>
+      <div class="thumbgrid" id="thumbGrid"></div>
+      <p class="panelhelp dim" id="pagesHint">Open a PDF to see its pages here.</p>
+    </section>
+
+    <section class="panelpage hidden" data-panel="props">
+      <h2 id="propsTitle">Text</h2>
+      <p class="propsrow"><span class="propslabel">Selected text</span></p>
+      <p class="propstext" id="propsText"></p>
+      <p class="panelhelp dim">Phase 0 proof: this line is selected on the canvas. Drag it on the page to move it. Font, size and color controls arrive with the Properties panel in Phase 2.</p>
+      <button class="panelbtn" id="propsDeselect" type="button">Done</button>
+    </section>
+  </aside>
+
+  <!-- ══ Canvas area ══ -->
+  <main class="canvasarea" id="canvasArea">
+    <div class="dropzone" id="dropZone">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+      <p class="dz-main">Drop a PDF here, or tap to choose a file.</p>
+      <p class="dz-sub">Your file stays on this device. Nothing is uploaded.</p>
+      <div class="dz-samples">
+        <span>Or try a sample:</span>
+        <button class="samplebtn" id="sampleInvoice" type="button">Try the invoice</button>
+        <button class="samplebtn" id="sampleLetter" type="button">Try the customs letter</button>
+      </div>
+      <p class="dz-status" id="dzStatus" role="status"></p>
+    </div>
+
+    <div class="stage hidden" id="stage">
+      <div class="pagewrap" id="pageWrap">
+        <canvas id="pageCanvas"></canvas>
+        <div class="overlay" id="overlay"></div>
+      </div>
+    </div>
+
+    <div class="pagebar hidden" id="pageBar">
+      <button class="tb-iconbtn" id="prevPage" type="button" aria-label="Previous page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <span id="pageLabel">Page 1 of 1</span>
+      <button class="tb-iconbtn" id="nextPage" type="button" aria-label="Next page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </div>
+
+    <p class="statusline" id="statusLine" role="status"></p>
+  </main>
+</div>
+
+<input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+<script src="editor-v2.js" defer></script>
+</body>
+</html>
