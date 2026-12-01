@@ -42,10 +42,10 @@ function say(msg, sticky) {
 
 /* ── Panel / tools ─────────────────────────── */
 const isPhone = () => window.matchMedia('(max-width:1023px)').matches;
-function showPanel(name) {
+function showPanel(name, keepSheetClosed) {
   document.querySelectorAll('.panelpage').forEach(p =>
     p.classList.toggle('hidden', p.dataset.panel !== name));
-  if (isPhone()) els.panel.classList.add('open');
+  if (isPhone() && !keepSheetClosed) els.panel.classList.add('open');
   if (name === 'pages') buildThumbs();
 }
 function setTool(tool, openSheet) {
@@ -175,7 +175,11 @@ async function renderPage() {
     : 'No editable text on this page. A scanned PDF has no text layer — you can still add elements on top in the full build.';
 }
 
-/* Group pdf.js text items into lines (baseline grouping, rotation-0 pages).
+/* Group pdf.js text items into lines. Geometry is computed from each
+   item's full transform, so pages with /Rotate (90/180/270) work too:
+   every item becomes a quad (baseline start/end, ascender top, descender
+   bottom) in display space; items are grouped by their position on the
+   cross (ascent) axis and ordered along the advance axis.
    Geometry out is in fractions of the scale-1 page, y from top. */
 function buildLines(tc, baseVp) {
   const W = baseVp.width, H = baseVp.height;
@@ -188,32 +192,53 @@ function buildLines(tc, baseVp) {
     /* it.width is in user-space units (font size already included), so the
        user→device factor is the combined scale divided by the item's own. */
     const own = Math.hypot(it.transform[0], it.transform[1]) || 1;
-    const w = it.width * Math.hypot(tx[0], tx[1]) / own;
-    raw.push({ str: it.str, x: tx[4], base: tx[5], fs, w });
+    const adv = Math.hypot(tx[0], tx[1]);
+    const w = it.width * adv / own;
+    const ux = adv ? tx[0] / adv : 1, uy = adv ? tx[1] / adv : 0;   // advance direction (display space)
+    const vx = tx[2] / fs, vy = tx[3] / fs;                          // ascent direction (display space)
+    const ox = tx[4], oy = tx[5];                                    // baseline start
+    const ex = ox + ux * w, ey = oy + uy * w;                        // baseline end
+    const pts = [
+      [ox, oy], [ex, ey],
+      [ox + vx * fs, oy + vy * fs], [ex + vx * fs, ey + vy * fs],
+      [ox - vx * fs * 0.25, oy - vy * fs * 0.25], [ex - vx * fs * 0.25, ey - vy * fs * 0.25],
+    ];
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [px, py] of pts) {
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px);
+      y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    raw.push({
+      str: it.str, x0, x1, y0, y1, fs,
+      cross: ox * vx + oy * vy,   // line identity: position on the ascent axis
+      along: ox * ux + oy * uy,   // reading order within the line
+    });
   }
-  raw.sort((a, b) => (a.base - b.base) || (a.x - b.x));
+  raw.sort((a, b) => (a.cross - b.cross) || (a.along - b.along));
   const lines = [];
   for (const r of raw) {
     const L = lines[lines.length - 1];
-    if (L && Math.abs(r.base - L.base) <= Math.max(2, r.fs * 0.5)) {
+    if (L && Math.abs(r.cross - L.cross) <= Math.max(2, r.fs * 0.5)) {
       L.items.push(r);
-      L.base = Math.max(L.base, r.base);
-    } else lines.push({ base: r.base, items: [r] });
+    } else lines.push({ cross: r.cross, items: [r] });
   }
   return lines.map(L => {
-    let x0 = Infinity, x1 = -Infinity, top = Infinity, bot = -Infinity, text = '';
-    L.items.sort((a, b) => a.x - b.x);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, text = '', fsMax = 0;
+    L.items.sort((a, b) => a.along - b.along);
     for (const r of L.items) {
-      x0 = Math.min(x0, r.x); x1 = Math.max(x1, r.x + r.w);
-      top = Math.min(top, r.base - r.fs); bot = Math.max(bot, r.base + r.fs * 0.25);
+      x0 = Math.min(x0, r.x0); x1 = Math.max(x1, r.x1);
+      y0 = Math.min(y0, r.y0); y1 = Math.max(y1, r.y1);
+      fsMax = Math.max(fsMax, r.fs);
       text += r.str;
     }
     return {
       text: text.trim(),
-      fx: x0 / W, fy: top / H, fw: Math.max(0.004, (x1 - x0) / W), fh: Math.max(0.006, (bot - top) / H),
+      fx: x0 / W, fy: y0 / H, fw: Math.max(0.004, (x1 - x0) / W), fh: Math.max(0.006, (y1 - y0) / H),
+      fsf: fsMax / H,   // font size as a page-height fraction (cross-axis size, any rotation)
       dx: 0, dy: 0,
     };
-  }).filter(l => l.text);
+  }).filter(l => l.text)
+    .sort((a, b) => (a.fy - b.fy) || (a.fx - b.fx));   // display reading order
 }
 
 /* ── Overlay: line hit areas + selection chrome ── */
@@ -258,24 +283,55 @@ function drawSelection() {
     mv.textContent = l.text;
     mv.style.left = ((l.fx + l.dx) * 100) + '%';
     mv.style.top = ((l.fy + l.dy) * 100) + '%';
-    mv.style.fontSize = Math.max(9, l.fh * els.overlay.clientHeight) + 'px';
+    mv.style.fontSize = Math.max(9, l.fsf * els.overlay.clientHeight) + 'px';
     els.overlay.appendChild(mv);
   }
 }
-function selectLine(i) {
+function selectLine(i, viaList) {
   S.sel = i;
   drawSelection();
   if (i >= 0 && S.lines[i]) {
     els.propsText.textContent = S.lines[i].text;
-    showPanel('props');
+    /* On the phone, a canvas tap must NOT slide the sheet up over the
+       page — the user is about to drag the line they just touched.
+       The sheet opens to Properties only when the tap came from the
+       element list (the sheet is already open in that flow). */
+    showPanel('props', !viaList);
   }
 }
 function deselect() { S.sel = -1; if (els.overlay) drawSelection(); }
+
+/* Resolve which line a point really belongs to. Each line's hit area is
+   expanded by 10px (see .v2-line::after), so on dense pages a neighbour's
+   expanded area overlaps this line's centre and wins the raw DOM hit.
+   Geometry decides instead: a point inside a line's core box picks that
+   line (smallest core wins); otherwise the nearest expanded box. */
+function pickLineAt(clientX, clientY) {
+  const ov = els.overlay.getBoundingClientRect();
+  if (!ov.width || !ov.height) return -1;
+  const fx = (clientX - ov.left) / ov.width;
+  const fy = (clientY - ov.top) / ov.height;
+  const ex = 10 / ov.width, ey = 10 / ov.height;
+  let coreBest = -1, coreArea = Infinity, nearBest = -1, nearDist = Infinity;
+  S.lines.forEach((l, i) => {
+    const x0 = l.fx + l.dx, y0 = l.fy + l.dy, x1 = x0 + l.fw, y1 = y0 + l.fh;
+    if (fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1) {
+      const a = l.fw * l.fh;
+      if (a < coreArea) { coreArea = a; coreBest = i; }
+    } else if (fx >= x0 - ex && fx <= x1 + ex && fy >= y0 - ey && fy <= y1 + ey) {
+      const d = Math.hypot(fx - (x0 + l.fw / 2), fy - (y0 + l.fh / 2));
+      if (d < nearDist) { nearDist = d; nearBest = i; }
+    }
+  });
+  return coreBest >= 0 ? coreBest : nearBest;
+}
 
 /* Drag: select-and-drag in one motion (design §2). Moves the overlay box;
    the offset is kept in fractions on the line (Phase 1 wires it to ops). */
 function onLinePointerDown(ev, i) {
   ev.preventDefault();
+  const picked = pickLineAt(ev.clientX, ev.clientY);
+  if (picked >= 0) i = picked;
   if (S.sel !== i) selectLine(i);
   const l = S.lines[i];
   const ov = els.overlay.getBoundingClientRect();
@@ -313,7 +369,7 @@ function buildElementList() {
     b.className = 'elrow'; b.type = 'button'; b.dataset.idx = i;
     b.textContent = l.text.length > 60 ? l.text.slice(0, 60) + '…' : l.text;
     b.addEventListener('click', () => {
-      selectLine(i);
+      selectLine(i, true);
       const el = els.overlay.querySelector('.v2-line[data-idx="' + i + '"]');
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
